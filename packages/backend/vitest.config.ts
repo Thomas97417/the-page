@@ -1,6 +1,8 @@
 import { defineConfig } from "vitest/config";
 
 export default defineConfig({
+  // Tests supply their own fixtures instead of loading local deployment secrets.
+  envDir: false,
   resolve: { dedupe: ["stripe"] },
   test: {
     include: ["tests/**/*.test.ts"],

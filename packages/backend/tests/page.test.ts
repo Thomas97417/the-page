@@ -871,17 +871,24 @@ describe("reconciliation", () => {
     expect(stripeMocks.sessionsRetrieve).not.toHaveBeenCalled();
   });
 
-  it("processes and replays signed webhooks through the official component", async () => {
+  it.each([
+    { mode: "test", key: "sk_test_example" },
+    { mode: "test", key: "rk_test_example" },
+    { mode: "live", key: "sk_live_example" },
+    { mode: "live", key: "rk_live_example" },
+  ])("processes and replays signed webhooks with $key", async ({ mode, key }) => {
+    vi.stubEnv("STRIPE_MODE", mode);
+    vi.stubEnv("STRIPE_SECRET_KEY", key);
     const t = setup();
     await createPlace(t);
     const p = await reserve(t);
     const session = checkoutSession(p, { payment_intent: order(p).id });
     stripeMocks.sessionsRetrieve.mockResolvedValue(checkoutSession(p));
     const payload = JSON.stringify({
-      id: "evt_test", object: "event", type: "checkout.session.completed", livemode: false,
+      id: "evt_test", object: "event", type: "checkout.session.completed", livemode: mode === "live",
       created: Math.floor(Date.now() / 1000), data: { object: session },
     });
-    const signature = new Stripe("sk_test_example").webhooks.generateTestHeaderString({
+    const signature = new Stripe(key).webhooks.generateTestHeaderString({
       payload, secret: "whsec_test_secret", timestamp: Math.floor(Date.now() / 1000),
     });
     for (let i = 0; i < 2; i++) {
@@ -989,8 +996,11 @@ describe("reconciliation", () => {
 describe("Stripe environments", () => {
   it.each([
     { mode: undefined, key: "sk_test_example", testMode: true },
+    { mode: undefined, key: "rk_test_example", testMode: true },
     { mode: "test", key: "sk_test_example", testMode: true },
+    { mode: "test", key: "rk_test_example", testMode: true },
     { mode: "live", key: "sk_live_example", testMode: false },
+    { mode: "live", key: "rk_live_example", testMode: false },
   ])("uses $key with STRIPE_MODE=$mode", async ({ mode, key, testMode }) => {
     vi.stubEnv("STRIPE_MODE", mode);
     vi.stubEnv("STRIPE_SECRET_KEY", key);
@@ -999,17 +1009,34 @@ describe("Stripe environments", () => {
     const buyer = await account(t, "environment-buyer");
     stripeMocks.sessionsCreate.mockResolvedValue({ id: "cs_example", url: "https://checkout.stripe.com/example" });
     expect(await t.query(api.payments.availability)).toEqual({ configured: true, testMode });
-    await buyer.client.action(api.payments.start, {
+    const checkout = await buyer.client.action(api.payments.start, {
       slotId: (await t.query(api.slots.list, {}))[0].id, acquisition: 0, word: "Bonjour",
     });
     expect(stripeMocks.keys).toEqual([key]);
+    const purchase = (await t.query(internal.purchases.get, { purchaseId: checkout.purchaseId }))!;
+    stripeMocks.sessionsRetrieve.mockResolvedValue(checkoutSession(purchase, { id: "cs_example" }));
+    await t.action(internal.payments.verifyCheckout, { checkoutId: "cs_example" });
+    expect(stripeMocks.keys).toEqual([key, key]);
+    expect((await t.query(internal.purchases.get, { purchaseId: purchase._id }))?.status).toBe("published");
+    expect((await t.query(api.slots.list, {}))[0]).toMatchObject({ word: "Bonjour", price: 200 });
   });
 
   it.each([
     { mode: undefined, key: "sk_live_example" },
+    { mode: undefined, key: "rk_live_example" },
     { mode: "test", key: "sk_live_example" },
+    { mode: "test", key: "rk_live_example" },
     { mode: "live", key: "sk_test_example" },
+    { mode: "live", key: "rk_test_example" },
     { mode: "test", key: "pk_test_example" },
+    { mode: "live", key: "pk_live_example" },
+    { mode: "test", key: "sk_org_example" },
+    { mode: "live", key: "sk_org_example" },
+    { mode: "test", key: "rk_test" },
+    { mode: "live", key: "rk_live" },
+    { mode: "test", key: "rk_testing_example" },
+    { mode: "live", key: "rk_lively_example" },
+    { mode: "test", key: undefined },
     { mode: "test", key: "" },
   ])("disables payments for mismatched keys: $mode / $key", async ({ mode, key }) => {
     vi.stubEnv("STRIPE_MODE", mode);
@@ -1023,6 +1050,10 @@ describe("Stripe environments", () => {
     })).rejects.toThrow("momentanément indisponible");
     expect(await t.run((ctx) => ctx.db.query("purchases").collect())).toEqual([]);
     expect(stripeMocks.sessionsCreate).not.toHaveBeenCalled();
+    await expect(t.action(internal.payments.verifyCheckout, {
+      checkoutId: "cs_example",
+    })).rejects.toThrow("STRIPE_SECRET_KEY must match STRIPE_MODE");
+    expect(stripeMocks.keys).toEqual([]);
   });
 
   it("rejects an invalid mode instead of opening a payment", async () => {

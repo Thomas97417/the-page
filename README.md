@@ -94,7 +94,7 @@ Configuration des previews : [Cloudflare Previews](https://developers.cloudflare
 
 L’intégration utilise le [composant Convex officiel Stripe](https://www.convex.dev/components/stripe), `@convex-dev/stripe`, pour créer les checkouts et vérifier/synchroniser les webhooks sur **`/stripe/webhook`**. Le SDK Stripe relit les paiements et gère les expirations et remboursements. Les prix sont calculés côté serveur en EUR, taxes incluses, puis transmis comme prix ponctuels (`price_data`) : aucun produit ni prix de catalogue n’est à configurer dans Stripe. Le checkout accepte les cartes, dont les wallets proposés par Stripe pour ce moyen de paiement.
 
-La variable **`STRIPE_MODE`**, définie séparément sur chaque déploiement Convex, vaut `test` en développement et `live` en production. Sans cette variable, le mode reste `test`. Une autre valeur est refusée ; une clé d’un mode différent désactive les achats avant toute réservation. Le mode ne dépend ni du frontend ni de `NODE_ENV`.
+La variable **`STRIPE_MODE`**, définie séparément sur chaque déploiement Convex, vaut `test` en développement et `live` en production. Sans cette variable, le mode reste `test`. Les clés secrètes standard (`sk_…`) et restreintes (`rk_…`) sont acceptées dans leur environnement. Une autre valeur de mode, une clé publique ou d’organisation, ou une clé d’un mode différent ne permet pas d’ouvrir un achat. Le mode ne dépend ni du frontend ni de `NODE_ENV`.
 
 Depuis `packages/backend`, configurer les modes :
 
@@ -108,7 +108,7 @@ Dans le [dashboard Stripe](https://dashboard.stripe.com), utiliser un environnem
 | Variable | Développement | Production |
 | --- | --- | --- |
 | `STRIPE_MODE` | `test` | `live` |
-| `STRIPE_SECRET_KEY` | Clé secrète `sk_test_…` | Clé secrète `sk_live_…` |
+| `STRIPE_SECRET_KEY` | Clé `sk_test_…` ou restreinte `rk_test_…` | Clé `sk_live_…` ou restreinte `rk_live_…` |
 | `STRIPE_WEBHOOK_SECRET` | Secret `whsec_…` de l’endpoint de test | Secret `whsec_…` de l’endpoint réel |
 | `SITE_URL` | Origine du frontend, par exemple `http://localhost:3003` | Origine HTTPS publiée |
 | `BETTER_AUTH_URL` | Même origine que `SITE_URL` | Même origine que `SITE_URL` |
@@ -120,6 +120,8 @@ Créer un endpoint webhook dans **chaque environnement Stripe** :
 - Événements : `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `payment_intent.succeeded`, `payment_intent.payment_failed`, `charge.refunded`, `customer.created`, `customer.updated` et `customer.deleted`. Les événements de paiement et de client alimentent aussi les tables du composant officiel. Aucun abonnement n’est utilisé.
 
 Les fichiers `.env.local` ne configurent pas automatiquement le déploiement distant. Les clés et secrets de webhook de test et de production sont distincts. Tous les secrets restent côté Convex ; aucune clé Stripe, même publique, n’est nécessaire dans le frontend pour la redirection vers Checkout. Ne jamais utiliser de variable `VITE_*` pour ces secrets.
+
+La validation locale du préfixe d’une clé restreinte ne vérifie pas ses permissions Stripe. Les valider avec une clé restreinte de sandbox avant d’utiliser les mêmes droits en production. Les tests backend utilisent des clés factices et des appels réseau Stripe simulés.
 
 Sans configuration complète et cohérente, la page reste consultable et l’achat affiche une indisponibilité ; aucun paiement fictif n’est enregistré. `payments:availability` expose uniquement `configured` et `testMode`. La mention « Paiement de test » s’affiche uniquement en mode `test` ; en mode `live`, la mention « Taxes incluses » apparaît.
 

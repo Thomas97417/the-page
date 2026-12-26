@@ -9,7 +9,11 @@ export function getStripeMode(): "test" | "live" {
 }
 
 export function stripeKeyMatchesMode() {
-  return !!process.env.STRIPE_SECRET_KEY?.startsWith(`sk_${getStripeMode()}_`);
+  const key = process.env.STRIPE_SECRET_KEY;
+  const mode = getStripeMode();
+  return !!(
+    key?.startsWith(`sk_${mode}_`) || key?.startsWith(`rk_${mode}_`)
+  );
 }
 
 export function paymentConfigured() {
